@@ -1,13 +1,12 @@
 import { pipeline, env, TextStreamer } from
   "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2";
 
-// 配信元から読み込み、ブラウザのキャッシュを使う（index.html で保存したものを再利用）
 env.allowLocalModels = false;
 env.allowRemoteModels = true;
 env.useBrowserCache = true;
 env.backends.onnx.wasm.numThreads = 1;   // iPad Safari で安定させるため単一スレッド
 
-const MODEL_ID = "senninsugar1/senninai-360m-ja";  // 自分のリポジトリに合わせる
+const MODEL_ID = "senninsugar1/senninai-en";
 
 // 思考レベルごとの設定（出力の長さ・参照する履歴の量）
 const PRESETS = {
@@ -26,9 +25,8 @@ self.onmessage = async (e) => {
     try {
       generator = await pipeline("text-generation", MODEL_ID, {
         device: "wasm",
-        dtype: "q4",
-        // アップロードしたファイル名（onnx/decoder_model_merged_q4.onnx）に合わせる
-        model_file_name: "decoder_model_merged",
+        dtype: "q8",
+        model_file_name: "decoder_model_merged_quantized",
         progress_callback: (p) => {
           if (p.status === "progress" && p.file) {
             self.postMessage({ type: "progress", text: p.file.split("/").pop() });
@@ -45,7 +43,6 @@ self.onmessage = async (e) => {
   if (type === "generate") {
     try {
       const preset = PRESETS[mode] ?? PRESETS.normal;
-      // system メッセージは常に残し、直近の履歴だけを渡す
       const trimmed = [messages[0], ...messages.slice(1).slice(-preset.hist)];
 
       const streamer = new TextStreamer(generator.tokenizer, {
