@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>仙人AI senninai</title>
+<title>senninai</title>
 <style>
   :root { color-scheme: light dark; --fg:#111; --bg:#fff; --line:#ccc; --accent:#2563eb; --user:#0a7a4b; --bot:#1e3a5f; }
   @media (prefers-color-scheme: dark) {
@@ -25,7 +25,6 @@
   #input { flex:1; font-size:16px; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
   #status { font-size:13px; opacity:.8; min-height:1.2em; padding-bottom:4px; }
 
-  /* ダウンロード案内 */
   #overlay { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; padding:20px; }
   #overlay.show { display:flex; }
   .card { background:var(--bg); color:var(--fg); border-radius:14px; padding:20px; max-width:420px; width:100%; }
@@ -39,7 +38,7 @@
 <body>
 
 <header>
-  <h1>仙人AI senninai</h1>
+  <h1>senninai</h1>
   <label for="mode" style="font-size:14px">思考レベル</label>
   <select id="mode">
     <option value="slim">s1 slim</option>
@@ -53,7 +52,7 @@
 <div id="log"></div>
 <div id="status">準備中…</div>
 <div id="row">
-  <input id="input" placeholder="メッセージを入力" disabled>
+  <input id="input" placeholder="Type a message (English)" disabled>
   <button id="send" class="primary" disabled>送信</button>
 </div>
 
@@ -61,7 +60,7 @@
 <div id="overlay">
   <div class="card">
     <h2>AIモデルのダウンロード</h2>
-    <p>この端末で AI を使うには、モデル（約 420MB）を一度ダウンロードしてください。</p>
+    <p>この端末で AI を使うには、モデル（約 150MB）を一度ダウンロードしてください。</p>
     <p>Wi-Fi に接続してから実行することをおすすめします。ダウンロードしたデータはこのブラウザに保存され、次回からは再ダウンロードしません。</p>
     <div class="bar"><div id="bar"></div></div>
     <p id="dlText"></p>
@@ -74,17 +73,15 @@
 
 <script>
 // ====== 設定 ======
-const MODEL_ID = "senninsugar1/senninai-360m-ja";   // 自分のリポジトリに合わせる
+const MODEL_ID = "senninsugar1/senninai-en";
 const REV = "main";
-// transformers.js が使うキャッシュ名。ここに保存すると、ライブラリが再取得せずに読み込む
-const CACHE_NAME = "transformers-cache";
-// q4 版で読み込む。ダウンロード対象もこの一覧に合わせる
+const CACHE_NAME = "transformers-cache-en";   // 旧モデルのキャッシュと混ざらないよう別名
 const FILES = [
   "config.json",
   "generation_config.json",
   "tokenizer.json",
   "tokenizer_config.json",
-  "onnx/decoder_model_merged_q4.onnx",
+  "onnx/decoder_model_merged_quantized.onnx",
 ];
 const url = f => `https://huggingface.co/${MODEL_ID}/resolve/${REV}/${f}`;
 
@@ -94,7 +91,7 @@ const log = $("log"), input = $("input"), sendBtn = $("send"), statusEl = $("sta
 const overlay = $("overlay"), bar = $("bar"), dlText = $("dlText");
 
 const history = [{ role: "system",
-  content: "あなたは仙人AI「senninai」です。sennin_sugarさまに作られた、親切な日本語アシスタントです。" }];
+  content: "You are senninai, a helpful assistant created by sennin_sugar." }];
 
 // ====== Worker ======
 const worker = new Worker("worker.js", { type: "module" });
@@ -136,7 +133,6 @@ async function isCached() {
 async function downloadModel() {
   const cache = await caches.open(CACHE_NAME);
   let done = 0, total = 0;
-  // 全体サイズを先に取得（取れない場合は進捗を件数で表示）
   const sizes = await Promise.all(FILES.map(async f => {
     try {
       const r = await fetch(url(f), { method: "HEAD" });
@@ -145,8 +141,7 @@ async function downloadModel() {
   }));
   total = sizes.reduce((a, b) => a + b, 0);
 
-  for (let i = 0; i < FILES.length; i++) {
-    const f = FILES[i];
+  for (const f of FILES) {
     const res = await fetch(url(f));
     if (!res.ok) throw new Error(`${f} の取得に失敗（${res.status}）`);
     const reader = res.body.getReader();
@@ -211,7 +206,7 @@ function send() {
   busy = true; setEnabled(false);
 
   const u = document.createElement("div");
-  u.className = "user"; u.textContent = "あなた: " + text;
+  u.className = "user"; u.textContent = "You: " + text;
   log.appendChild(u);
 
   botDiv = document.createElement("div");
