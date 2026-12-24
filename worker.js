@@ -25,7 +25,8 @@ self.onmessage = async (e) => {
     try {
       generator = await pipeline("text-generation", MODEL_ID, {
         device: "wasm",
-        dtype: "q8",
+        dtype: "q4",
+        model_file_name: "decoder_model_merged",   // → onnx/decoder_model_merged_q4.onnx
         progress_callback: (p) => {
           if (p.status === "progress" && p.file) {
             self.postMessage({ type: "progress", text: p.file.split("/").pop() });
