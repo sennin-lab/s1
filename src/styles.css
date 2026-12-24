@@ -2811,3 +2811,5 @@ html[data-design="glass"] .ghost-send {
 .gh-token summary { cursor: pointer; color: var(--text-2); margin-bottom: 8px; }
 .gh-note { font-size: 12.5px; color: #a6e3b5; }
 .gh-err { font-size: 12.5px; color: #f2b8a0; }
+
+/* ===== s1 Pro Max：モデル準備画面（ModelGate）は gate.css を使用 ===== */

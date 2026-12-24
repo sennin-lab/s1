@@ -1,23 +1,42 @@
 {
   "name": "s1-pro-max",
   "version": "1.0.0",
-  "private": true,
-  "type": "module",
+  "description": "",
+  "main": "index.js",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "deploy": "npm run build && wrangler deploy",
+    "dev:worker": "npm run build && wrangler dev",
+    "test": "node tests/run.mjs"
   },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
   "dependencies": {
-    "@huggingface/transformers": "3.0.2",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "@huggingface/transformers": "^3.0.2",
+    "@libsql/client": "^0.18.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@ui-sdk/core": "^0.1.0-beta.13",
+    "@ui-sdk/react": "^0.1.0-beta.13",
+    "@vitejs/plugin-react": "^4.7.0",
+    "border-beam": "^1.4.1",
+    "jszip": "^3.10.2",
+    "katex": "^0.16.11",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "thinking-orbs": "^0.3.2",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "voice-glow": "^0.5.0",
+    "voice-ring": "^0.2.0"
   },
   "devDependencies": {
-    "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0",
-    "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.6.3",
-    "vite": "^5.4.10"
-  }
+    "@types/katex": "^0.16.7",
+    "wrangler": "^4.176.0"
+  },
+  "private": true,
+  "type": "module"
 }

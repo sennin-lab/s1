@@ -1,5 +1,4 @@
 import { pipeline, env, TextStreamer } from "@huggingface/transformers";
-import { MODEL } from "./model";
 
 env.allowLocalModels = false;
 env.allowRemoteModels = true;
@@ -21,7 +20,7 @@ ctx.onmessage = async (e: MessageEvent) => {
   if (d.type === "load") {
     const useGPU = d.device === "webgpu";
     try {
-      generator = await pipeline("text-generation", MODEL.repo, {
+      generator = await pipeline("text-generation", d.repo, {
         device: useGPU ? "webgpu" : "wasm",
         dtype: "q4",
         model_file_name: "decoder_model_merged",

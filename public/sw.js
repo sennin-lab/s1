@@ -6,7 +6,7 @@
 const SHELL = "s1pm-shell-v1";
 const CDN = "s1pm-cdn-v1";
 const MODEL_CACHE = "transformers-cache";
-const SHELL_URLS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
+const SHELL_URLS = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png", "/logo.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
@@ -49,7 +49,7 @@ async function networkFirst(req) {
     const hit = await caches.match(req, { ignoreSearch: true });
     if (hit) return hit;
     if (req.mode === "navigate") {
-      const page = (await cache.match("./index.html")) || (await cache.match("./"));
+      const page = (await cache.match("/index.html")) || (await cache.match("/"));
       if (page) return page;
     }
     return Response.error();
