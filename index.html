@@ -60,7 +60,7 @@
 <div id="overlay">
   <div class="card">
     <h2>AIモデルのダウンロード</h2>
-    <p>この端末で AI を使うには、モデル（約 150MB）を一度ダウンロードしてください。</p>
+    <p>この端末で AI を使うには、モデル（約 200MB）を一度ダウンロードしてください。</p>
     <p>Wi-Fi に接続してから実行することをおすすめします。ダウンロードしたデータはこのブラウザに保存され、次回からは再ダウンロードしません。</p>
     <div class="bar"><div id="bar"></div></div>
     <p id="dlText"></p>
@@ -75,13 +75,14 @@
 // ====== 設定 ======
 const MODEL_ID = "senninsugar1/senninai-en";
 const REV = "main";
-const CACHE_NAME = "transformers-cache-en";   // 旧モデルのキャッシュと混ざらないよう別名
+// transformers.js が読むキャッシュ名に合わせる（ここに保存すると再取得されない）
+const CACHE_NAME = "transformers-cache";
 const FILES = [
   "config.json",
   "generation_config.json",
   "tokenizer.json",
   "tokenizer_config.json",
-  "onnx/decoder_model_merged_quantized.onnx",
+  "onnx/decoder_model_merged_q4.onnx",
 ];
 const url = f => `https://huggingface.co/${MODEL_ID}/resolve/${REV}/${f}`;
 
@@ -108,7 +109,7 @@ worker.onmessage = (e) => {
     botDiv.textContent += d.text;
     log.scrollTop = log.scrollHeight;
   } else if (d.type === "done") {
-    history.push({ role: "assistant", content: botDiv.textContent });
+    history.push({ role: "assistant", content: botDiv.textContent.replace(/^AI: /, "") });
     busy = false; setEnabled(true); input.focus();
     statusEl.textContent = "準備完了";
   } else if (d.type === "error") {
