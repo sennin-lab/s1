@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>仙人AI senninai</title>
+<style>
+  :root { color-scheme: light dark; --fg:#111; --bg:#fff; --line:#ccc; --accent:#2563eb; --user:#0a7a4b; --bot:#1e3a5f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#eee; --bg:#111; --line:#444; --accent:#60a5fa; --user:#4ade80; --bot:#93c5fd; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg);
+         height:100vh; height:100dvh; display:flex; flex-direction:column;
+         padding:env(safe-area-inset-top,0) 10px env(safe-area-inset-bottom,0); }
+  header { display:flex; gap:8px; align-items:center; padding:8px 0; flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; flex:1; }
+  select, button { font-size:16px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.5; }
+  #log { flex:1; overflow-y:auto; border:1px solid var(--line); border-radius:10px; padding:10px; white-space:pre-wrap; line-height:1.6; }
+  .user { color:var(--user); margin:8px 0 2px; }
+  .bot  { color:var(--bot); margin:2px 0 10px; }
+  #row { display:flex; gap:8px; padding:8px 0; }
+  #input { flex:1; font-size:16px; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  #status { font-size:13px; opacity:.8; min-height:1.2em; padding-bottom:4px; }
+
+  /* ダウンロード案内 */
+  #overlay { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; padding:20px; }
+  #overlay.show { display:flex; }
+  .card { background:var(--bg); color:var(--fg); border-radius:14px; padding:20px; max-width:420px; width:100%; }
+  .card h2 { font-size:18px; margin:0 0 10px; }
+  .card p { font-size:14px; line-height:1.6; margin:6px 0; }
+  .bar { height:10px; background:var(--line); border-radius:6px; overflow:hidden; margin:12px 0 6px; }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>仙人AI senninai</h1>
+  <label for="mode" style="font-size:14px">思考レベル</label>
+  <select id="mode">
+    <option value="slim">s1 slim</option>
+    <option value="normal" selected>s1 normal</option>
+    <option value="pro">s1 pro</option>
+    <option value="max">s1 max</option>
+  </select>
+  <button id="reset" title="会話をクリア">クリア</button>
+</header>
+
+<div id="log"></div>
+<div id="status">準備中…</div>
+<div id="row">
+  <input id="input" placeholder="メッセージを入力" disabled>
+  <button id="send" class="primary" disabled>送信</button>
+</div>
+
+<!-- 初回のダウンロード案内 -->
+<div id="overlay">
+  <div class="card">
+    <h2>AIモデルのダウンロード</h2>
+    <p>この端末で AI を使うには、モデル（約 420MB）を一度ダウンロードしてください。</p>
+    <p>Wi-Fi に接続してから実行することをおすすめします。ダウンロードしたデータはこのブラウザに保存され、次回からは再ダウンロードしません。</p>
+    <div class="bar"><div id="bar"></div></div>
+    <p id="dlText"></p>
+    <div class="actions">
+      <button id="later">あとで</button>
+      <button id="start" class="primary">ダウンロード</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ====== 設定 ======
+const MODEL_ID = "senninsugar1/senninai-360m-ja";   // 自分のリポジトリに合わせる
+const REV = "main";
+// transformers.js が使うキャッシュ名。ここに保存すると、ライブラリが再取得せずに読み込む
+const CACHE_NAME = "transformers-cache";
+// q4 版で読み込む。ダウンロード対象もこの一覧に合わせる
+const FILES = [
+  "config.json",
+  "generation_config.json",
+  "tokenizer.json",
+  "tokenizer_config.json",
+  "onnx/decoder_model_merged_q4.onnx",
+];
+const url = f => `https://huggingface.co/${MODEL_ID}/resolve/${REV}/${f}`;
+
+// ====== 要素 ======
+const $ = id => document.getElementById(id);
+const log = $("log"), input = $("input"), sendBtn = $("send"), statusEl = $("status");
+const overlay = $("overlay"), bar = $("bar"), dlText = $("dlText");
+
+const history = [{ role: "system",
+  content: "あなたは仙人AI「senninai」です。sennin_sugarさまに作られた、親切な日本語アシスタントです。" }];
+
+// ====== Worker ======
+const worker = new Worker("worker.js", { type: "module" });
+let botDiv = null, busy = false;
+
+worker.onmessage = (e) => {
+  const d = e.data;
+  if (d.type === "progress") {
+    statusEl.textContent = `読み込み中… ${d.text ?? ""}`;
+  } else if (d.type === "ready") {
+    statusEl.textContent = "準備完了";
+    setEnabled(true);
+  } else if (d.type === "token") {
+    botDiv.textContent += d.text;
+    log.scrollTop = log.scrollHeight;
+  } else if (d.type === "done") {
+    history.push({ role: "assistant", content: botDiv.textContent });
+    busy = false; setEnabled(true); input.focus();
+    statusEl.textContent = "準備完了";
+  } else if (d.type === "error") {
+    busy = false; setEnabled(true);
+    statusEl.textContent = "エラー: " + d.message;
+  }
+};
+
+function setEnabled(on) {
+  input.disabled = sendBtn.disabled = !on;
+}
+
+// ====== キャッシュ確認・ダウンロード ======
+async function isCached() {
+  const cache = await caches.open(CACHE_NAME);
+  for (const f of FILES) {
+    if (!(await cache.match(url(f)))) return false;
+  }
+  return true;
+}
+
+async function downloadModel() {
+  const cache = await caches.open(CACHE_NAME);
+  let done = 0, total = 0;
+  // 全体サイズを先に取得（取れない場合は進捗を件数で表示）
+  const sizes = await Promise.all(FILES.map(async f => {
+    try {
+      const r = await fetch(url(f), { method: "HEAD" });
+      return Number(r.headers.get("content-length")) || 0;
+    } catch { return 0; }
+  }));
+  total = sizes.reduce((a, b) => a + b, 0);
+
+  for (let i = 0; i < FILES.length; i++) {
+    const f = FILES[i];
+    const res = await fetch(url(f));
+    if (!res.ok) throw new Error(`${f} の取得に失敗（${res.status}）`);
+    const reader = res.body.getReader();
+    const chunks = [];
+    while (true) {
+      const { done: end, value } = await reader.read();
+      if (end) break;
+      chunks.push(value);
+      done += value.length;
+      const pct = total ? Math.round(done / total * 100) : 0;
+      bar.style.width = pct + "%";
+      dlText.textContent = `${(done/1e6).toFixed(0)} MB / ${(total/1e6).toFixed(0)} MB（${pct}%）`;
+    }
+    const blob = new Blob(chunks);
+    await cache.put(url(f), new Response(blob, {
+      headers: { "Content-Type": res.headers.get("Content-Type") || "application/octet-stream" },
+    }));
+  }
+  bar.style.width = "100%";
+  dlText.textContent = "ダウンロード完了";
+}
+
+function startWorker() {
+  worker.postMessage({ type: "load" });
+  statusEl.textContent = "モデルを読み込んでいます…";
+}
+
+async function init() {
+  if (!("caches" in window)) {
+    statusEl.textContent = "このブラウザはキャッシュ保存に対応していません（Safari の最新版をご利用ください）";
+    return;
+  }
+  if (await isCached()) {
+    startWorker();
+  } else {
+    overlay.classList.add("show");
+    statusEl.textContent = "モデルのダウンロードが必要です";
+  }
+}
+
+$("start").onclick = async () => {
+  $("start").disabled = true;
+  try {
+    await downloadModel();
+    overlay.classList.remove("show");
+    startWorker();
+  } catch (err) {
+    dlText.textContent = "失敗しました: " + err.message + "（もう一度押してください）";
+    $("start").disabled = false;
+  }
+};
+$("later").onclick = () => {
+  overlay.classList.remove("show");
+  statusEl.textContent = "モデル未ダウンロード（再読み込みで案内が表示されます）";
+};
+
+// ====== 送信 ======
+function send() {
+  const text = input.value.trim();
+  if (!text || busy) return;
+  input.value = "";
+  busy = true; setEnabled(false);
+
+  const u = document.createElement("div");
+  u.className = "user"; u.textContent = "あなた: " + text;
+  log.appendChild(u);
+
+  botDiv = document.createElement("div");
+  botDiv.className = "bot"; botDiv.textContent = "AI: ";
+  log.appendChild(botDiv);
+
+  history.push({ role: "user", content: text });
+  statusEl.textContent = "生成中…";
+  worker.postMessage({ type: "generate", messages: history, mode: $("mode").value });
+}
+sendBtn.onclick = send;
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) send(); });
+
+$("reset").onclick = () => {
+  history.length = 1;
+  log.innerHTML = "";
+};
+
+init();
+</script>
+</body>
+</html>
