@@ -18,6 +18,16 @@ const PRESETS = {
 
 let generator = null;
 
+// ChatML 形式のプロンプトを自分で組み立てる（tokenizer の chat_template に依存しない）
+function buildPrompt(messages) {
+  let s = "";
+  for (const m of messages) {
+    s += `<|im_start|>${m.role}\n${m.content}<|im_end|>\n`;
+  }
+  s += "<|im_start|>assistant\n";
+  return s;
+}
+
 self.onmessage = async (e) => {
   const { type, messages, mode } = e.data;
 
@@ -44,6 +54,7 @@ self.onmessage = async (e) => {
     try {
       const preset = PRESETS[mode] ?? PRESETS.normal;
       const trimmed = [messages[0], ...messages.slice(1).slice(-preset.hist)];
+      const prompt = buildPrompt(trimmed);
 
       const streamer = new TextStreamer(generator.tokenizer, {
         skip_prompt: true,
@@ -51,7 +62,8 @@ self.onmessage = async (e) => {
         callback_function: (text) => self.postMessage({ type: "token", text }),
       });
 
-      await generator(trimmed, {
+      // 文字列のプロンプトを直接渡す（apply_chat_template を呼ばない）
+      await generator(prompt, {
         max_new_tokens: preset.maxNew,
         do_sample: false,
         repetition_penalty: 1.1,
