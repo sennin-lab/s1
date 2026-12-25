@@ -4,11 +4,8 @@ import { pipeline, env, TextStreamer } from
 env.allowLocalModels = false;
 env.allowRemoteModels = true;
 env.useBrowserCache = true;
-env.backends.onnx.wasm.numThreads = 1;   // iPad Safari で安定させるため単一スレッド
 
-const MODEL_ID = "senninsugar1/senninai-en";
-
-// 思考レベルごとの設定（出力の長さ・参照する履歴の量）
+// 応答の長さ（maxNew）と、参照する直前の会話の量（hist）
 const PRESETS = {
   slim:   { maxNew: 40,  hist: 2 },
   normal: { maxNew: 96,  hist: 4 },
@@ -28,50 +25,69 @@ function buildPrompt(messages) {
   return s;
 }
 
-self.onmessage = async (e) => {
-  const { type, messages, mode } = e.data;
+self.onmessage = (e) => {
+  const d = e.data;
+  if (d.type === "load") load(d);
+  else if (d.type === "generate") generate(d);
+};
 
-  if (type === "load") {
+async function load({ repo, device, threads }) {
+  // GPU が使えなければ CPU に切り替えて再試行する
+  const order = device === "webgpu" ? ["webgpu", "wasm"] : ["wasm"];
+  const n = Number.isFinite(threads) ? Math.floor(threads) : 1;
+  env.backends.onnx.wasm.numThreads = Math.max(1, Math.min(n, 8));
+
+  let lastError = null;
+  let lastSent = 0;
+  for (const dev of order) {
     try {
-      generator = await pipeline("text-generation", MODEL_ID, {
-        device: "wasm",
+      generator = await pipeline("text-generation", repo, {
+        device: dev,
         dtype: "q4",
         model_file_name: "decoder_model_merged",   // → onnx/decoder_model_merged_q4.onnx
         progress_callback: (p) => {
-          if (p.status === "progress" && p.file) {
-            self.postMessage({ type: "progress", text: p.file.split("/").pop() });
-          }
+          if (p.status !== "progress") return;
+          const now = performance.now();
+          if (now - lastSent < 250) return;        // 送りすぎない
+          lastSent = now;
+          self.postMessage({ type: "progress", file: (p.file || "").split("/").pop(), pct: Math.round(p.progress ?? 0) });
         },
       });
-      self.postMessage({ type: "ready" });
+      self.postMessage({ type: "ready", device: dev, fellBack: dev !== order[0] });
+      return;
     } catch (err) {
-      self.postMessage({ type: "error", message: String(err) });
+      generator = null;
+      lastError = err;
     }
+  }
+  self.postMessage({ type: "error", phase: "load", message: String(lastError?.message ?? lastError) });
+}
+
+async function generate({ id, messages, mode }) {
+  if (!generator) {
+    self.postMessage({ type: "error", id, message: "モデルが読み込まれていません" });
     return;
   }
+  const preset = PRESETS[mode] ?? PRESETS.normal;
+  const system = messages[0];
+  const turns = messages.slice(1).slice(-preset.hist);
+  const prompt = buildPrompt([system, ...turns]);
 
-  if (type === "generate") {
-    try {
-      const preset = PRESETS[mode] ?? PRESETS.normal;
-      const trimmed = [messages[0], ...messages.slice(1).slice(-preset.hist)];
-      const prompt = buildPrompt(trimmed);
-
-      const streamer = new TextStreamer(generator.tokenizer, {
-        skip_prompt: true,
-        skip_special_tokens: true,
-        callback_function: (text) => self.postMessage({ type: "token", text }),
-      });
-
-      // 文字列のプロンプトを直接渡す（apply_chat_template を呼ばない）
-      await generator(prompt, {
-        max_new_tokens: preset.maxNew,
-        do_sample: false,
-        repetition_penalty: 1.1,
-        streamer,
-      });
-      self.postMessage({ type: "done" });
-    } catch (err) {
-      self.postMessage({ type: "error", message: String(err) });
-    }
+  try {
+    const streamer = new TextStreamer(generator.tokenizer, {
+      skip_prompt: true,
+      skip_special_tokens: true,
+      callback_function: (text) => self.postMessage({ type: "token", id, text }),
+    });
+    // 文字列のプロンプトを直接渡す（apply_chat_template は呼ばない）
+    await generator(prompt, {
+      max_new_tokens: preset.maxNew,
+      do_sample: false,
+      repetition_penalty: 1.1,
+      streamer,
+    });
+    self.postMessage({ type: "done", id });
+  } catch (err) {
+    self.postMessage({ type: "error", id, message: String(err?.message ?? err) });
   }
-};
+}
